@@ -1,0 +1,34 @@
+
+name: Fortnite Shop
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "15 0 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install libraries
+        run: pip install pillow requests
+
+      - name: Generate shop
+        run: python generate.py
+
+      - name: Save image
+        run: |
+          git config user.name "Fortnite Shop Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add shop.png
+          git diff --cached --quiet || git commit -m "Update Fortnite shop"
+          git push
