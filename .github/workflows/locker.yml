@@ -1,0 +1,168 @@
+
+name: Fortnite Locker
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install pillow requests
+
+      - name: Generate locker
+        run: |
+          python <<'PY'
+          import requests
+          import math
+          import random
+          from io import BytesIO
+          from PIL import Image, ImageDraw, ImageFont
+
+          url = "https://fortnite-api.com/v2/cosmetics/br?language=ru"
+          r = requests.get(url, timeout=60)
+          r.raise_for_status()
+
+          skins = [
+              x for x in r.json()["data"]
+              if (x.get("type") or {}).get("value") == "outfit"
+              and (x.get("images") or {}).get("icon")
+          ]
+
+          if not skins:
+              raise RuntimeError("No skins found")
+
+          skins = random.Random(42).sample(
+              skins, min(48, len(skins))
+          )
+
+          order = {
+              "mythic": 0,
+              "legendary": 1,
+              "epic": 2,
+              "rare": 3,
+              "uncommon": 4,
+              "common": 5
+          }
+
+          skins.sort(key=lambda x: order.get(
+              (x.get("rarity") or {}).get("value"), 9
+          ))
+
+          colors = {
+              "legendary": "#d58a22",
+              "epic": "#913dc7",
+              "rare": "#168fdc",
+              "uncommon": "#38a64b",
+              "common": "#75828c",
+              "mythic": "#d6b32c",
+              "marvel": "#b92539",
+              "icon": "#09b4c4"
+          }
+
+          cols = 8
+          size = 160
+          gap = 5
+          rows = math.ceil(len(skins) / cols)
+
+          w = cols * (size + gap) + gap
+          h = rows * (size + gap) + 165
+
+          canvas = Image.new("RGB", (w, h), "#0754ba")
+          draw = ImageDraw.Draw(canvas)
+
+          font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+          title = ImageFont.truetype(font, 38)
+          small = ImageFont.truetype(font, 14)
+          footer = ImageFont.truetype(font, 22)
+
+          draw.text(
+              (w // 2, 35),
+              "FORTNITE LOCKER",
+              font=title, fill="white", anchor="mm"
+          )
+
+          draw.text(
+              (w // 2, 80),
+              f"ДЕМО | СКИНОВ: {len(skins)}",
+              font=footer, fill="white", anchor="mm"
+          )
+
+          for i, skin in enumerate(skins):
+              x = gap + (i % cols) * (size + gap)
+              y = 110 + (i // cols) * (size + gap)
+
+              rarity = (skin.get("rarity") or {}).get("value")
+
+              draw.rectangle(
+                  (x, y, x + size, y + size),
+                  fill=colors.get(rarity, "#2373b5"),
+                  outline="white"
+              )
+
+              try:
+                  res = requests.get(
+                      skin["images"]["icon"], timeout=15
+                  )
+                  res.raise_for_status()
+
+                  img = Image.open(
+                      BytesIO(res.content)
+                  ).convert("RGBA")
+
+                  img.thumbnail((size, size))
+
+                  canvas.paste(
+                      img,
+                      (x + (size-img.width)//2, y),
+                      img
+                  )
+              except Exception:
+                  pass
+
+              draw.rectangle(
+                  (x, y + 137, x + size, y + size),
+                  fill="#102340"
+              )
+
+              name = skin["name"]
+
+              while draw.textlength(name, font=small) > size-8:
+                  name = name[:-1]
+
+              draw.text(
+                  (x + size//2, y + 148),
+                  name,
+                  font=small,
+                  fill="white",
+                  anchor="mm"
+              )
+
+          draw.text(
+              (w//2, h-25),
+              "@FortniteLockerCheckerBot",
+              font=footer,
+              fill="white",
+              anchor="mm"
+          )
+
+          canvas.save("locker-demo.jpg", quality=95)
+          PY
+
+      - name: Save image
+        run: |
+          git config user.name "Fortnite Locker Bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add locker-demo.jpg
+          git diff --cached --quiet || git commit -m "Generate locker"
+          git push
